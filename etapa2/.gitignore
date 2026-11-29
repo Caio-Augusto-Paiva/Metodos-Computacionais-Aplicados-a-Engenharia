@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.pyc
+simulacoes/
+
+# Arquivos binários e temporários do Abaqus
+*.odb
+*.com
+*.dat
+*.ipm
+*.lck
+*.log
+*.mdl
+*.msg
+*.pac
+*.prt
+*.res
+*.sel
+*.sim
+*.sta
+*.stt
+*.abq
+*.rpy*
