@@ -5,6 +5,10 @@ o diâmetro dos quatro furos, **D**, entre 0,6 e 1,4 mm. Para cada D, o Python
 regenera geometria e malha, cria um arquivo de entrada `.inp`, executa o Abaqus,
 lê o `.odb` e consolida os resultados em CSV e XLSX.
 
+O [relatório das Etapas 1 e 2](../relatorio_trocador_etapas_1_e_2.docx)
+descreve o método, as três simulações, a comparação com a execução de
+referência e os limites da validação.
+
 ## Modelo e parâmetros
 
 - Célula quadrada de 4 × 4 mm, com furos quentes em (1,1) e (3,3) mm e frios
