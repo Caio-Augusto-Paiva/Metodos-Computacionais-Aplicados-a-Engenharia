@@ -1,0 +1,49 @@
+{
+  "execucao_id": "20261129_215812_cc2534",
+  "gerado_em": "2026-11-29T22:00:00.558979",
+  "solver_utilizado": "fem_interno",
+  "simulacoes_parametrico": 25,
+  "avaliacoes_otimizacao": 140,
+  "formulacao": {
+    "limites_D_mm": [
+      0.6,
+      1.4
+    ],
+    "limites_P_mm": [
+      1.8,
+      2.2
+    ],
+    "parede_min_mm": 0.8,
+    "hfl_max_adm_W_mm2": 16.0,
+    "q_min_kW_m": 60.0
+  },
+  "modelo_inicial": {
+    "D_mm": 1.0,
+    "P_mm": 2.0,
+    "parede_mm": 1.0,
+    "q_linha_kW_m": 53.40980463519574,
+    "massa_g_m": 105.43894024056368,
+    "J_kW_kg": 506.5472444368169,
+    "hfl_max_W_mm2": 13.278098905785695
+  },
+  "melhor_solucao_1d": {
+    "D_mm": 1.2,
+    "P_mm": 2.0,
+    "parede_mm": 0.8,
+    "q_linha_kW_m": 67.00140407069895,
+    "massa_g_m": 94.10407394641172,
+    "J_kW_kg": 711.9925977790655,
+    "hfl_max_W_mm2": 15.675364341352966
+  },
+  "melhor_solucao_2d": {
+    "D_mm": 1.025928,
+    "P_mm": 1.825928,
+    "parede_mm": 0.8,
+    "q_linha_kW_m": 61.229462969896574,
+    "massa_g_m": 82.24139960900848,
+    "J_kW_kg": 744.5090095863311,
+    "hfl_max_W_mm2": 15.99999355100795,
+    "balanco_energetico_pct": 1.119842812186035e-11,
+    "viavel": true
+  }
+}
