@@ -1,9 +1,9 @@
-"""Automação da Etapa 3: estudo paramétrico e otimização da célula térmica.
+"""Automação da Etapa 3: estudo paramétrico e otimização no Abaqus.
 
-Integra a parametrização geométrica (D, P), execução automática das simulações
-(via Abaqus ou solver FEM DC2D4 integrado), estudo paramétrico fatorial 5x5,
-otimização restrita por Nelder-Mead + refinamento COBYLA, geração de gráficos
-comparativos e exportação para CSV, XLSX, JSON e arquivos .inp.
+Integra a parametrização geométrica (D, P), execução automática dos jobs no
+Abaqus/Standard, extração de resultados dos arquivos .odb via abaqus python,
+estudo paramétrico fatorial 5x5, otimização restrita (Nelder-Mead + COBYLA),
+geração de gráficos e exportação para CSV, XLSX, JSON e arquivos .inp.
 """
 
 import argparse
@@ -25,11 +25,15 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from parametrizar import gerar_inp
-from solver_fem import resolver_caso_fem
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 EXTRATOR = Path(__file__).resolve().parent / "extrair_odb.py"
+
+CAMINHOS_ABAQUS_PADRAO = (
+    r"C:\Program Files\SIMULIA\Commands\abaqus.bat",
+    r"C:\SIMULIA\Commands\abaqus.bat",
+)
 
 # Limites das variáveis de projeto (mm) e modelo inicial (Etapa 1 / Sun et al., 2025)
 D_MIN, D_MAX = 0.60, 1.40
@@ -48,7 +52,6 @@ W_QMIN = 1000.0
 W_CAIXA = 100000.0
 
 # Parâmetros de referência do núcleo de Sun et al. (2025) e custo de Haynes 282
-DENSIDADE_G_MM3 = 0.0082         # 8.2 g/cm^3 = 0.0082 g/mm^3
 PRECO_HAYNES_USD_KG = 85.0       # USD/kg (faixa central da Etapa 1)
 N_CELULAS_NUCLEO = 100
 COMPRIMENTO_NUCLEO_M = 0.150
@@ -60,15 +63,9 @@ GRADE_P = (1.80, 1.90, 2.00, 2.10, 2.20)
 def argumentos(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--modo-solver",
-        choices=("auto", "abaqus", "fem_interno"),
-        default="auto",
-        help="Solver utilizado: 'auto' usa Abaqus se disponível ou FEM interno.",
-    )
-    parser.add_argument(
         "--abaqus",
         default=None,
-        help="Caminho do executável abaqus.bat (opcional).",
+        help="Caminho do executável abaqus.bat (opcional; detectado automaticamente).",
     )
     parser.add_argument("--t-cold", type=float, default=573.0)
     parser.add_argument("--t-hot", type=float, default=1073.0)
@@ -91,17 +88,18 @@ def argumentos(argv=None):
     return parser.parse_args(argv)
 
 
-def resolver_modo_execucao(modo_solicitado, abaqus_override):
-    comando = abaqus_override or shutil.which("abaqus") or shutil.which("abaqus.bat")
-    if modo_solicitado == "abaqus":
-        if not comando:
-            raise EnvironmentError("Abaqus não encontrado. Use --abaqus CAMINHO.")
-        return "abaqus", str(comando)
-    if modo_solicitado == "fem_interno":
-        return "fem_interno", None
-    if comando:
-        return "abaqus", str(comando)
-    return "fem_interno", None
+def localizar_abaqus(override):
+    comando = override or shutil.which("abaqus") or shutil.which("abaqus.bat")
+    if not comando:
+        for candidato in CAMINHOS_ABAQUS_PADRAO:
+            if Path(candidato).exists():
+                comando = candidato
+                break
+    if not comando:
+        raise EnvironmentError(
+            "Abaqus não encontrado. Informe o caminho com --abaqus CAMINHO."
+        )
+    return str(comando)
 
 
 def _rodar_comando(comando, diretorio, log_nome):
@@ -200,11 +198,10 @@ def calcular_metricas_e_restricoes(diametro, passo, raw, t_cold, t_hot, fator_k)
     }
 
 
-class AvaliadorTermico:
-    """Executa simulações parametrizadas com cache em memória."""
+class AvaliadorAbaqus:
+    """Executa simulações parametrizadas no Abaqus com cache em memória."""
 
-    def __init__(self, modo, abaqus_cmd, run_dir, t_cold, t_hot, fator_k):
-        self.modo = modo
+    def __init__(self, abaqus_cmd, run_dir, t_cold, t_hot, fator_k):
         self.abaqus_cmd = abaqus_cmd
         self.run_dir = run_dir
         self.t_cold = t_cold
@@ -216,11 +213,10 @@ class AvaliadorTermico:
     def avaliar(self, diametro, passo, tag="eval"):
         d_lim = float(np.clip(diametro, D_MIN, D_MAX))
         p_lim = float(np.clip(passo, P_MIN, P_MAX))
-        # Garante parede mínima geométrica de 0,35 mm para malha válida.
         if p_lim - d_lim < 0.35:
             d_lim = p_lim - 0.35
 
-        chave = (round(d_lim, 5), round(p_lim, 5))
+        chave = (round(d_lim, 4), round(p_lim, 4))
         if chave in self.cache:
             return dict(self.cache[chave])
 
@@ -234,8 +230,9 @@ class AvaliadorTermico:
         caso_dir = self.run_dir / job
         caso_dir.mkdir(parents=True, exist_ok=True)
         inp_file = caso_dir / (job + ".inp")
-        csv_file = caso_dir / (job + ".csv")
+        odb_file = caso_dir / (job + ".odb")
         sta_file = caso_dir / (job + ".sta")
+        csv_file = caso_dir / (job + ".csv")
 
         params = {
             "D": d_lim,
@@ -246,28 +243,27 @@ class AvaliadorTermico:
         }
         malha = gerar_inp(inp_file, params)
 
-        if self.modo == "abaqus":
-            odb_file = caso_dir / (job + ".odb")
-            _rodar_comando(
-                [self.abaqus_cmd, "job=" + job, "input=" + inp_file.name,
-                 "interactive", "ask_delete=OFF"],
-                caso_dir,
-                "solver",
-            )
-            sta = sta_file.read_text(encoding="utf-8", errors="replace").upper()
-            if "THE ANALYSIS HAS COMPLETED SUCCESSFULLY" not in sta:
-                raise RuntimeError("Abaqus não concluiu %s." % job)
-            _rodar_comando(
-                [self.abaqus_cmd, "python", str(EXTRATOR), odb_file.name,
-                 csv_file.name, "Conducao_Permanente"],
-                caso_dir,
-                "extrator",
-            )
-            raw = pd.read_csv(csv_file).iloc[0].to_dict()
-        else:
-            raw = resolver_caso_fem(
-                params, csv_out=csv_file, sta_out=sta_file, job_name=job
-            )
+        _rodar_comando(
+            [self.abaqus_cmd, "job=" + job, "input=" + inp_file.name,
+             "interactive", "ask_delete=OFF"],
+            caso_dir,
+            "solver",
+        )
+        if not sta_file.exists() or not odb_file.exists():
+            raise RuntimeError("Job %s não gerou .sta e .odb." % job)
+        sta = sta_file.read_text(encoding="utf-8", errors="replace").upper()
+        if "THE ANALYSIS HAS COMPLETED SUCCESSFULLY" not in sta:
+            raise RuntimeError("Abaqus não concluiu %s. Veja %s" % (job, sta_file))
+
+        _rodar_comando(
+            [self.abaqus_cmd, "python", str(EXTRATOR), odb_file.name,
+             csv_file.name, "Conducao_Permanente"],
+            caso_dir,
+            "extrator",
+        )
+        if not csv_file.exists():
+            raise RuntimeError("Extrator não gerou %s." % csv_file)
+        raw = pd.read_csv(csv_file).iloc[0].to_dict()
 
         reg = calcular_metricas_e_restricoes(
             d_lim, p_lim, raw, self.t_cold, self.t_hot, self.fator_k
@@ -275,16 +271,25 @@ class AvaliadorTermico:
         reg["id"] = job
         reg["nos"] = malha["nos"]
         reg["elementos"] = malha["elementos"]
-        reg["solver"] = self.modo
+        reg["status_sta"] = "OK"
         reg["penalizacao_caixa"] = (
             abs(diametro - d_lim) > 1e-7 or abs(passo - p_lim) > 1e-7
         )
         self.cache[chave] = dict(reg)
+        print(
+            "[%03d] D=%.4f P=%.4f t=%.4f | q'=%.2f kW/m | HFL=%.2f | J=%.2f kW/kg | viável=%s"
+            % (
+                self.contador, reg["D"], reg["P"], reg["parede_mm"],
+                reg["q_linha_kW_m"], reg["hfl_max"],
+                reg["funcao_objetivo_J_kW_kg"], reg["viavel"],
+            ),
+            flush=True,
+        )
         return reg
 
 
 def executar_estudo_parametrico(avaliador):
-    """Executa estudo fatorial completo 5 x 5 em (D, P)."""
+    """Executa estudo fatorial completo 5 x 5 em (D, P) no Abaqus."""
     registros = []
     for d in GRADE_D:
         for p in GRADE_P:
@@ -297,7 +302,7 @@ def executar_estudo_parametrico(avaliador):
 
 
 def executar_otimizacao(avaliador):
-    """Executa otimização iterativa (Nelder-Mead + refinamento COBYLA)."""
+    """Executa otimização iterativa no Abaqus (Nelder-Mead + refinamento COBYLA)."""
     historico = []
     melhor_viavel = {"J": -1.0, "reg": None}
 
@@ -305,7 +310,6 @@ def executar_otimizacao(avaliador):
         d_raw, p_raw = float(x[0]), float(x[1])
         reg = avaliador.avaliar(d_raw, p_raw, tag="opt")
 
-        # Penalidade adicional caso o otimizador proponha ponto fora da caixa.
         pen_fora = (
             max(0.0, D_MIN - d_raw) ** 2
             + max(0.0, d_raw - D_MAX) ** 2
@@ -335,7 +339,7 @@ def executar_otimizacao(avaliador):
         lambda x: avaliar_com_log(x, "Nelder-Mead")["Phi_avaliacao"],
         x0=np.array(X0_INICIAL, dtype=float),
         method="Nelder-Mead",
-        options={"xatol": 1e-3, "fatol": 1e-2, "maxiter": 60},
+        options={"xatol": 2e-3, "fatol": 1e-1, "maxiter": 35},
     )
 
     ponto_partida_refino = np.array(
@@ -361,10 +365,10 @@ def executar_otimizacao(avaliador):
         x0=ponto_partida_refino,
         method="COBYLA",
         constraints=restricoes,
-        options={"rhobeg": 0.05, "tol": 1e-4, "maxiter": 60},
+        options={"rhobeg": 0.05, "tol": 5e-4, "maxiter": 35},
     )
 
-    # 3. Referência: modelo inicial (1.00, 2.00) e melhor 1D com passo fixo (1.20, 2.00).
+    # 3. Referências: modelo inicial (1.00, 2.00) e melhor 1D com passo fixo (1.20, 2.00).
     reg_inicial = avaliador.avaliar(X0_INICIAL[0], X0_INICIAL[1], tag="ref")
     reg_1d_fixo = avaliador.avaliar(1.20, 2.00, tag="ref")
 
@@ -437,7 +441,6 @@ def gerar_graficos(df_param, df_hist, df_comp, reg_inicial, reg_otimo, destino):
     axes[1, 0].legend(fontsize=8)
     axes[1, 0].grid(True, alpha=0.3)
 
-    # Mapa de contorno 2D no plano (D, P)
     piv_j = df_param.pivot(index="P", columns="D", values="funcao_objetivo_J_kW_kg")
     piv_hfl = df_param.pivot(index="P", columns="D", values="hfl_max")
     d_grid, p_grid = np.meshgrid(piv_j.columns.values, piv_j.index.values)
@@ -515,7 +518,7 @@ def gerar_graficos(df_param, df_hist, df_comp, reg_inicial, reg_otimo, destino):
     plt.close(fig)
 
 
-def exportar_resultados(df_param, df_hist, df_comp, reg_inicial, reg_1d, reg_otimo, args, execucao_id, modo_efetivo):
+def exportar_resultados(df_param, df_hist, df_comp, reg_inicial, reg_1d, reg_otimo, args, execucao_id, total_jobs):
     destino = args.resultados_dir
     destino.mkdir(parents=True, exist_ok=True)
     args.modelos_dir.mkdir(parents=True, exist_ok=True)
@@ -534,7 +537,7 @@ def exportar_resultados(df_param, df_hist, df_comp, reg_inicial, reg_1d, reg_oti
         {"item": "Restrição g3 (calor)", "valor": "q' >= %.2f kW/m" % Q_LINHA_MIN},
         {"item": "Método de otimização", "valor": "Nelder-Mead (penalidade exterior) + refinamento COBYLA"},
         {"item": "Melhor solução 2D (D*, P*)", "valor": "(%.4f, %.4f) mm" % (reg_otimo["D"], reg_otimo["P"])},
-        {"item": "Solver utilizado", "valor": modo_efetivo},
+        {"item": "Solver", "valor": "Abaqus/Standard Learning Edition 2026"},
     ])
 
     with pd.ExcelWriter(destino / "resultados_etapa3.xlsx", engine="openpyxl") as writer:
@@ -557,7 +560,8 @@ def exportar_resultados(df_param, df_hist, df_comp, reg_inicial, reg_1d, reg_oti
     resumo = {
         "execucao_id": execucao_id,
         "gerado_em": datetime.now().isoformat(),
-        "solver_utilizado": modo_efetivo,
+        "solver": "Abaqus/Standard Learning Edition 2026",
+        "jobs_abaqus_executados": int(total_jobs),
         "simulacoes_parametrico": int(len(df_param)),
         "avaliacoes_otimizacao": int(len(df_hist)),
         "formulacao": {
@@ -604,26 +608,30 @@ def exportar_resultados(df_param, df_hist, df_comp, reg_inicial, reg_1d, reg_oti
 
 def main(argv=None):
     args = argumentos(argv)
-    modo, abaqus_cmd = resolver_modo_execucao(args.modo_solver, args.abaqus)
+    abaqus_cmd = localizar_abaqus(args.abaqus)
     execucao_id = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid4().hex[:6]
     run_dir = args.sim_dir / execucao_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    print("[Etapa 3] Solver: %s | Pasta temporária: %s" % (modo, run_dir), flush=True)
-    avaliador = AvaliadorTermico(
-        modo, abaqus_cmd, run_dir, args.t_cold, args.t_hot, args.fator_k
+    print("[Etapa 3] Abaqus: %s | Pasta temporária: %s" % (abaqus_cmd, run_dir), flush=True)
+    avaliador = AvaliadorAbaqus(
+        abaqus_cmd, run_dir, args.t_cold, args.t_hot, args.fator_k
     )
 
     df_param = executar_estudo_parametrico(avaliador)
     print("[Etapa 3] Estudo paramétrico concluído: %d simulações." % len(df_param), flush=True)
 
     df_hist, reg_inicial, reg_1d, reg_otimo = executar_otimizacao(avaliador)
-    print("[Etapa 3] Otimização concluída: %d avaliações." % len(df_hist), flush=True)
+    print(
+        "[Etapa 3] Otimização concluída: %d avaliações (%d jobs únicos no Abaqus)."
+        % (len(df_hist), avaliador.contador),
+        flush=True,
+    )
 
     df_comp = montar_tabela_comparacao(reg_inicial, reg_1d, reg_otimo)
     exportar_resultados(
         df_param, df_hist, df_comp, reg_inicial, reg_1d, reg_otimo,
-        args, execucao_id, modo
+        args, execucao_id, avaliador.contador
     )
 
     print("\n=== COMPARAÇÃO QUANTITATIVA (INICIAL vs OTIMIZADO) ===")

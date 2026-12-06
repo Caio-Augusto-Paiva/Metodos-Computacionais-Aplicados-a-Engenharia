@@ -1,6 +1,6 @@
 # MAC034 — Etapa 3: Estudo Paramétrico e Otimização da Célula Térmica
 
-Esta pasta contém os scripts, modelos, tabelas e gráficos da **Etapa 3 (Otimizar)** do projeto colaborativo do trocador de calor compacto com furos em Haynes 282, baseado em Sun et al. (2025).
+Esta pasta contém os scripts, modelos, tabelas e gráficos da **Etapa 3 (Otimizar)** do projeto colaborativo do trocador de calor compacto com furos em Haynes 282, baseado em Sun et al. (2025). Todas as simulações foram executadas automaticamente no **Abaqus/Standard Learning Edition 2026** com extração dos arquivos `.odb` via `abaqus python`.
 
 ## 1. Formulação Matemática da Otimização
 
@@ -33,13 +33,13 @@ $$\Phi(D, P) = -J(D, P) + w_1 \max(0, g_1)^2 + w_2 \max(0, g_2)^2 + w_3 \max(0, 
 
 com $w_1 = 50000$, $w_2 = 10000$ e $w_3 = 1000$.
 
-## 2. Método de Otimização Integrado
+## 2. Método de Otimização Integrado ao Abaqus
 
-O script `src/otimizar.py` integra automaticamente a parametrização (`src/parametrizar.py`), a simulação numérica (`DC2D4` com 917 nós e 800 elementos, via Abaqus ou solver FEM interno equivalente) e a busca numérica em duas etapas:
+O script `src/otimizar.py` integra automaticamente a geração da malha estruturada `DC2D4` (917 nós e 800 elementos, `src/parametrizar.py`), a submissão e verificação de cada job no Abaqus/Standard, a leitura dos campos `NT11`, `HFL` e `RFL11` no `.odb` (`src/extrair_odb.py`) e a busca numérica em duas etapas (totalizando **101 jobs únicos** executados no Abaqus):
 
 1. **Estudo paramétrico fatorial completo ($5 \times 5 = 25$ simulações)**: varredura de $D \in \{0{,}60;\, 0{,}80;\, 1{,}00;\, 1{,}20;\, 1{,}40\}\text{ mm}$ e $P \in \{1{,}80;\, 1{,}90;\, 2{,}00;\, 2{,}10;\, 2{,}20\}\text{ mm}$.
-2. **Otimização iterativa (140 avaliações registradas com cache)**:
-   - **Busca global/local Nelder-Mead** sobre $\Phi(D, P)$ partindo do modelo inicial $\mathbf{x}_0 = (1{,}00;\, 2{,}00)\text{ mm}$;
+2. **Otimização iterativa (119 avaliações registradas com cache)**:
+   - **Busca direta Nelder-Mead** sobre $\Phi(D, P)$ partindo do modelo inicial $\mathbf{x}_0 = (1{,}00;\, 2{,}00)\text{ mm}$;
    - **Refinamento restrito COBYLA** com imposição explícita das restrições $g_1, g_2, g_3$ e limites de caixa, convergindo exatamente para a interseção das fronteiras ativas.
 
 ## 3. Resultados e Comparação Quantitativa
@@ -49,7 +49,7 @@ Entre os 25 pontos do estudo paramétrico, apenas 3 combinações atendem simult
 Com a otimização contínua em $(D, P)$, o algoritmo reduz o passo $P$ e ajusta $D$ até atingir simultaneamente as duas restrições ativas ($t = 0{,}8000\text{ mm}$ e $\text{HFL}_{\max} = 16{,}00\text{ W/mm}^2$), encontrando o ótimo em:
 
 - **$D^* = 1{,}0259\text{ mm}$**
-- **$P^* = 1{,}8259\text{ mm}$** ($L_{\text{célula}} = 3{,}6519\text{ mm}$, $t^* = 0{,}8000\text{ mm}$)
+- **$P^* = 1{,}8259\text{ mm}$** ($L_{\text{célula}} = 3{,}6518\text{ mm}$, $t^* = 0{,}8000\text{ mm}$)
 
 | Cenário | $D$ (mm) | $P$ (mm) | $t$ (mm) | Massa $m'$ (g/m) | $q'$ (kW/m) | $\text{HFL}_{\max}$ (W/mm²) | $J = q'/m'$ (kW/kg) | Custo [USD/(kW/m)] | Ganho em $J$ |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -57,17 +57,16 @@ Com a otimização contínua em $(D, P)$, o algoritmo reduz o passo $P$ e ajusta
 | **Otimizado 1D** ($P = 2{,}00\text{ mm}$ fixo) | 1,2000 | 2,0000 | 0,8000 | 94,10 | 67,00 | 15,68 | 711,99 | 0,1194 | +40,56% |
 | **Otimizado 2D** ($D$ e $P$ livres) | **1,0259** | **1,8259** | **0,8000** | **82,24** | **61,23** | **16,00** | **744,51** | **0,1142** | **+46,98%** |
 
-Em relação ao modelo inicial, a solução otimizada 2D aumenta o calor transferido por unidade de massa ($J$) em **46,98%**, eleva $q'$ em **14,64%**, reduz a massa de sólido por metro em **22,00%** e reduz o custo de matéria-prima por $\text{kW/m}$ transferido em **31,96%**, mantendo o desbalanço energético numérico abaixo de $1{,}2 \times 10^{-11}\%$.
+Em relação ao modelo inicial, a solução otimizada 2D aumenta o calor transferido por unidade de massa ($J$) em **46,98%**, eleva $q'$ em **14,64%**, reduz a massa de sólido por metro em **22,00%** e reduz o custo de matéria-prima por $\text{kW/m}$ transferido em **31,96%**, com desbalanço energético no Abaqus de **0,000188%**.
 
 ## 4. Estrutura dos Arquivos
 
 - `src/parametrizar.py`: geração paramétrica da malha `DC2D4` e arquivo `.inp` para $(D, P)$.
-- `src/solver_fem.py`: solver de elementos finitos 2D `DC2D4` não linear (Newton-Raphson) para execução em máquinas sem licença local do Abaqus.
 - `src/extrair_odb.py`: rotina de extração de `.odb` via `abaqus python`.
-- `src/otimizar.py`: orquestrador completo do estudo paramétrico, otimização e exportação.
+- `src/otimizar.py`: orquestrador completo do estudo paramétrico, otimização no Abaqus e exportação.
 - `modelos/modelo_inicial_D1p0_P2p0.inp` e `modelos/modelo_otimizado.inp`: arquivos de entrada do Abaqus para os modelos inicial e ótimo.
 - `resultados/estudo_parametrico.csv`: tabela das 25 simulações.
-- `resultados/historico_otimizacao.csv`: registro de todas as 140 avaliações do otimizador.
+- `resultados/historico_otimizacao.csv`: registro de todas as 119 avaliações do otimizador.
 - `resultados/comparacao_solucoes.csv`: comparação quantitativa entre modelo inicial, ótimo 1D e ótimo 2D.
 - `resultados/resultados_etapa3.xlsx`: planilha consolidada com 4 abas.
 - `resultados/estudo_parametrico.png`, `evolucao_otimizacao.png`, `comparacao_inicial_vs_otimizado.png`: gráficos de análise e convergência.
@@ -75,21 +74,15 @@ Em relação ao modelo inicial, a solução otimizada 2D aumenta o calor transfe
 
 ## 5. Como Executar
 
-Na pasta `etapa3/`:
+Requer **Abaqus 2026 Learning Edition** (ou versão compatível) e Python 3.9+ com as bibliotecas de `requirements.txt`. Na pasta `etapa3/`:
 
 ```powershell
 python -m pip install -r requirements.txt
 python src/otimizar.py
 ```
 
-O script detecta automaticamente se o comando `abaqus` está instalado (`--modo-solver auto`). Para forçar o uso do Abaqus em um caminho específico:
+O script detecta `abaqus` no `PATH` ou nos caminhos padrão do Windows. Para informar outro caminho:
 
 ```powershell
-python src/otimizar.py --modo-solver abaqus --abaqus "C:\Program Files\SIMULIA\Commands\abaqus.bat"
-```
-
-Para executar utilizando apenas o solver FEM `DC2D4` integrado:
-
-```powershell
-python src/otimizar.py --modo-solver fem_interno
+python src/otimizar.py --abaqus "C:\Program Files\SIMULIA\Commands\abaqus.bat"
 ```

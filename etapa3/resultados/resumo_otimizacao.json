@@ -1,9 +1,10 @@
 {
-  "execucao_id": "20261129_215812_cc2534",
-  "gerado_em": "2026-11-29T22:00:00.558979",
-  "solver_utilizado": "fem_interno",
+  "execucao_id": "20261206_113911_eb0338",
+  "gerado_em": "2026-12-06T11:47:56.950839",
+  "solver": "Abaqus/Standard Learning Edition 2026",
+  "jobs_abaqus_executados": 101,
   "simulacoes_parametrico": 25,
-  "avaliacoes_otimizacao": 140,
+  "avaliacoes_otimizacao": 119,
   "formulacao": {
     "limites_D_mm": [
       0.6,
@@ -21,29 +22,29 @@
     "D_mm": 1.0,
     "P_mm": 2.0,
     "parede_mm": 1.0,
-    "q_linha_kW_m": 53.40980463519574,
+    "q_linha_kW_m": 53.40975096821785,
     "massa_g_m": 105.43894024056368,
-    "J_kW_kg": 506.5472444368169,
-    "hfl_max_W_mm2": 13.278098905785695
+    "J_kW_kg": 506.5467354504996,
+    "hfl_max_W_mm2": 13.278059005737305
   },
   "melhor_solucao_1d": {
     "D_mm": 1.2,
     "P_mm": 2.0,
     "parede_mm": 0.8,
-    "q_linha_kW_m": 67.00140407069895,
+    "q_linha_kW_m": 67.00133696198463,
     "massa_g_m": 94.10407394641172,
-    "J_kW_kg": 711.9925977790655,
-    "hfl_max_W_mm2": 15.675364341352966
+    "J_kW_kg": 711.9918846461318,
+    "hfl_max_W_mm2": 15.675317764282227
   },
   "melhor_solucao_2d": {
-    "D_mm": 1.025928,
-    "P_mm": 1.825928,
+    "D_mm": 1.025905,
+    "P_mm": 1.825905,
     "parede_mm": 0.8,
-    "q_linha_kW_m": 61.229462969896574,
-    "massa_g_m": 82.24139960900848,
-    "J_kW_kg": 744.5090095863311,
-    "hfl_max_W_mm2": 15.99999355100795,
-    "balanco_energetico_pct": 1.119842812186035e-11,
+    "q_linha_kW_m": 61.228630535304546,
+    "massa_g_m": 82.23986962474552,
+    "J_kW_kg": 744.5127383431695,
+    "hfl_max_W_mm2": 15.999994277954102,
+    "balanco_energetico_pct": 0.0001883677401111862,
     "viavel": true
   }
 }
