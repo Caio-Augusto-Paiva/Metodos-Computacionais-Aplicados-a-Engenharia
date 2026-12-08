@@ -1,0 +1,2 @@
+odb_file,step,frame_value,nt11_min,nt11_max,nt11_media,node_nt11_max,hfl_max,hfl_media,elem_hfl_max,q_quente_rfl_W,q_frio_rfl_W,q_linha_kW_m,field_outputs_disponiveis
+referencia_manual_D1p2.odb,Conducao_Permanente,1.0,573.0,1073.0,837.3393037316589,18,15.547812461853027,6.376452718586525,129,66.84088978543878,-66.84076520055532,66.84088978543878,GRADT;HFL;NT11;RFL11
